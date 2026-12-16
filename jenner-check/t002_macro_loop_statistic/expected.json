@@ -1,0 +1,18 @@
+{
+  "_captured_at": "2026-12-16T10:24:50.758190Z",
+  "_captured_run_id": "r_5ae2bafb265b4aeea2ae572d72fa2fc3",
+  "status": "ok",
+  "exit_code": 0,
+  "log_contains": [
+    "NOTE: The data set WORK.MARKET has 14 observations and 6 variables.",
+    "NOTE: Appending WORK.LOOP to WORK.MARKET."
+  ],
+  "log_does_not_contain": [
+    "ERROR:",
+    "[JENNER-ERROR"
+  ],
+  "diagnostics": {
+    "parse_warnings": [],
+    "runtime_warnings": []
+  }
+}

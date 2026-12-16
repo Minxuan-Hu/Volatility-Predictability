@@ -1,0 +1,146 @@
+1          /* cap input rows for the captured run */
+2          options obs=100;
+NOTE: Option OBS changed to 100.
+3          /* mock input tables standing in for the course data the script reads from saslib */
+4          libname saslib '.';
+NOTE: Libref SASLIB was successfully assigned as follows:
+      Engine:        PARQUET
+      Physical Name: /tmp/work/r_2001554b68ac4799a03f27c900f2ca15
+5          data saslib.Factors_daily_new;
+6            do y=2000 to 2001;
+7              do m=1 to 12;
+8                do d=1 to 4;
+9                  date=mdy(m,d*7,y);
+10                 mktrf=0.004*sin((y-2000)*48*0.6+(m-1)*4*0.6+d*0.6)+0.001*d;
+11                 rf=0.0001;
+12                 output;
+13               end;
+14             end;
+15           end;
+16           format date date9.;
+17           keep date mktrf rf;
+18         run;
+
+NOTE: The data set SASLIB.FACTORS_DAILY_NEW has 96 observations and 3 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+19         data saslib.vxo_daily;
+20           do y=2000 to 2001;
+21             do m=1 to 12;
+22               do d=1 to 4;
+23                 date=mdy(m,d*7,y);
+24                 vxo=0.2+0.05*sin(y+m*0.9)+0.01*d;
+25                 output;
+26               end;
+27             end;
+28           end;
+29           format date date9.;
+30           keep date vxo;
+31         run;
+
+NOTE: The data set SASLIB.VXO_DAILY has 96 observations and 2 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+32         data saslib.Factors_monthly_new;
+33           do y=2000 to 2001;
+34             do m=1 to 12;
+35               date=mdy(m,28,y);
+36               mktrf=0.03*sin(y*2+m*1.3);
+37               rf=0.003;
+38               output;
+39             end;
+40           end;
+41           format date date9.;
+42           keep date mktrf rf;
+43         run;
+
+NOTE: The data set SASLIB.FACTORS_MONTHLY_NEW has 24 observations and 3 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+44
+45         libname saslib '.';
+NOTE: Libref SASLIB was successfully assigned as follows:
+      Engine:        PARQUET
+      Physical Name: /tmp/work/r_2001554b68ac4799a03f27c900f2ca15
+46         %let ym=year(date)*100+month(date);
+47         data saslib.daily;
+48         set saslib.Factors_daily_new;
+49         mktrf=log(1+mktrf);
+50         ym=&ym; mktrf_lag=lag(mktrf);
+51         mktvar=mktrf**2;
+52         keep date mktrf ym mktrf_lag mktvar;run;
+
+NOTE: There were 96 observations read from the data set SASLIB.FACTORS_DAILY_NEW.
+NOTE: The data set SASLIB.DAILY has 96 observations and 5 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+53         data saslib.daily;
+54         set saslib.daily; by ym;
+55         if first.ym then cor=0; else cor=mktrf*mktrf_lag; run;
+
+NOTE: There were 96 observations read from the data set SASLIB.DAILY.
+NOTE: The data set SASLIB.DAILY has 96 observations and 6 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+56         proc sql; create table saslib.rv as select ym,sum(mktrf) as mktrf_m, sum(mktvar)+2*sum(cor) as var, sqrt(12*(calculated var)) as mktstd from saslib.daily group by
+57         ym;
+NOTE: Table SASLIB.RV created, with 24 rows and 4 columns.
+58         quit;
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+59         data saslib.vxo;
+60         set saslib.vxo_daily;
+61         ym=&ym;run;
+
+NOTE: There were 96 observations read from the data set SASLIB.VXO_DAILY.
+NOTE: The data set SASLIB.VXO has 96 observations and 3 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+62         data saslib.vxo;
+63         set saslib.vxo;by ym;
+64         if last.ym then ;else delete; run;
+
+NOTE: There were 96 observations read from the data set SASLIB.VXO.
+NOTE: The data set SASLIB.VXO has 24 observations and 3 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+65         proc sql; create table saslib.rv_vxo as select a.*,b.* from saslib.rv as a, saslib.vxo as b where a.ym=b.ym;
+WARNING: Variable ym already exists on file SASLIB.RV_VXO.
+NOTE: Table SASLIB.RV_VXO created, with 24 rows and 6 columns.
+66         quit;
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+67         proc univariate data=saslib.rv_vxo;
+68         histogram mktstd vxo/midpoints=(0.05 to 1 by 0.05); run;
+NOTE: PROCEDURE UNIVARIATE used (Total process time):
+      real time           0.18 seconds
+      cpu time            0.16 seconds
+      
+

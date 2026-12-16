@@ -1,0 +1,21 @@
+{
+  "_captured_at": "2026-12-16T10:24:43.602629Z",
+  "_captured_run_id": "r_2001554b68ac4799a03f27c900f2ca15",
+  "status": "ok",
+  "exit_code": 1,
+  "log_contains": [
+    "NOTE: Table SASLIB.RV created, with 24 rows and 4 columns.",
+    "NOTE: Table SASLIB.RV_VXO created, with 24 rows and 6 columns.",
+    "NOTE: The data set SASLIB.VXO has 24 observations and 3 variables."
+  ],
+  "log_does_not_contain": [
+    "ERROR:",
+    "[JENNER-ERROR"
+  ],
+  "diagnostics": {
+    "parse_warnings": [],
+    "runtime_warnings": [
+      "Variable ym already exists on file SASLIB.RV_VXO."
+    ]
+  }
+}

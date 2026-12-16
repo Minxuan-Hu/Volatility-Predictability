@@ -1,0 +1,7 @@
+{
+  "bundle": "t002_macro_loop_statistic",
+  "source_file": "Volatility_Predictability.sas",
+  "source_blob_sha": "f0afceb644fa49f6a2610b8fb37ab769d5fa217f",
+  "source_commit": "144c57ca8c55bf6c73ad4d4c50cf6f2803383610",
+  "notes": "Lines 52-85: Factors_monthly step, %loop_statistic macro called as in the script, wet histogram and SGPLOT. Mock monthly factors and Rv_vxo_pre forecast table; only the libname path changed."
+}

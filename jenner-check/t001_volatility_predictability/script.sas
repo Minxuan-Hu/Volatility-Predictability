@@ -1,0 +1,24 @@
+libname saslib '.';
+%let ym=year(date)*100+month(date);
+data saslib.daily;
+set saslib.Factors_daily_new;
+mktrf=log(1+mktrf);
+ym=&ym; mktrf_lag=lag(mktrf);
+mktvar=mktrf**2;
+keep date mktrf ym mktrf_lag mktvar;run;
+data saslib.daily;
+set saslib.daily; by ym;
+if first.ym then cor=0; else cor=mktrf*mktrf_lag; run;
+proc sql; create table saslib.rv as select ym,sum(mktrf) as mktrf_m, sum(mktvar)+2*sum(cor) as var, sqrt(12*(calculated var)) as mktstd from saslib.daily group by
+ym;
+quit;
+data saslib.vxo;
+set saslib.vxo_daily;
+ym=&ym;run;
+data saslib.vxo;
+set saslib.vxo;by ym;
+if last.ym then ;else delete; run;
+proc sql; create table saslib.rv_vxo as select a.*,b.* from saslib.rv as a, saslib.vxo as b where a.ym=b.ym;
+quit;
+proc univariate data=saslib.rv_vxo;
+histogram mktstd vxo/midpoints=(0.05 to 1 by 0.05); run;

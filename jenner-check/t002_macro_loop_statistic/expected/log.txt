@@ -1,0 +1,489 @@
+1          /* cap input rows for the captured run */
+2          options obs=100;
+NOTE: Option OBS changed to 100.
+3          /* mock inputs: monthly factors and the monthly volatility forecast the macro reads from saslib */
+4          libname saslib '.';
+NOTE: Libref SASLIB was successfully assigned as follows:
+      Engine:        PARQUET
+      Physical Name: /tmp/work/r_5ae2bafb265b4aeea2ae572d72fa2fc3
+5          data saslib.Factors_monthly_new;
+6            do y=2000 to 2001;
+7              do m=1 to 12;
+8                date=mdy(m,28,y);
+9                mktrf=0.03*sin(y*2+m*1.3);
+10               rf=0.003;
+11               output;
+12             end;
+13           end;
+14           format date date9.;
+15           keep date mktrf rf;
+16         run;
+
+NOTE: The data set SASLIB.FACTORS_MONTHLY_NEW has 24 observations and 3 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+17         data saslib.Rv_vxo_pre;
+18           do y=2000 to 2001;
+19             do m=1 to 12;
+20               ym=y*100+m;
+21               forecast=0.2+0.05*sin(y+m*0.9);
+22               output;
+23             end;
+24           end;
+25           keep ym forecast;
+26         run;
+
+NOTE: The data set SASLIB.RV_VXO_PRE has 24 observations and 2 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+27
+28         libname saslib '.';
+NOTE: Libref SASLIB was successfully assigned as follows:
+      Engine:        PARQUET
+      Physical Name: /tmp/work/r_5ae2bafb265b4aeea2ae572d72fa2fc3
+29         %let ym=year(date)*100+month(date);
+30         data saslib.Factors_monthly;
+31         set saslib.Factors_monthly_new;
+32         mkt=mktrf+rf; ym=&ym; keep ym mktrf rf mkt; run;
+
+NOTE: There were 24 observations read from the data set SASLIB.FACTORS_MONTHLY_NEW.
+NOTE: The data set SASLIB.FACTORS_MONTHLY has 24 observations and 4 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+33         option mprint;
+34         %macro loop_statistic(vol_start,vol_end,fear);
+35         proc sql; create table market as select 0 as flag, 12*mean(log(1+mkt)) as return_ann,
+36         sqrt(12)*std(log(1+mkt)) as std_ann, (calculated std_ann**2) as var_ann,
+37         sqrt(12)*mean(log(1+mkt-rf))/std(log(1+mkt-rf)) as sharp_ratio,((calculated return_ann)-
+38         0.5*&fear*(calculated var_ann)) as utility from saslib.Factors_monthly as a,
+39         saslib.Rv_vxo_pre as b where a.ym=b.ym;
+40         quit;
+41         %do i=&vol_start %to &vol_end;
+42         proc sql; create table combine as select a.*,b.forecast, &i/100/b.forecast as wet,log(((calculated
+43         wet)*mkt+(1-calculated wet)*rf)+1) as rp,log(((calculated wet)*mkt-(calculated
+44         wet)*rf)+1) as rp_rf from saslib.Factors_monthly as a, saslib.Rv_vxo_pre as b where
+45         a.ym=b.ym;
+46         quit;
+47         proc sql; create table loop as select &i as flag,12*mean(rp) as return_ann, sqrt(12)*std(rp) as
+48         std_ann, (calculated std_ann**2) as var_ann, sqrt(12)*mean(rp_rf)/std(rp_rf) as
+49         sharp_ratio,((calculated return_ann)-0.5*&fear*(calculated var_ann)) as utility from
+50         combine;
+51         quit;
+52         proc append base=market data=loop; run;
+53         %end;
+54         %mend loop_statistic;
+55         %loop_statistic(4,16,4);
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table market as select 0 as flag, 12*mean(log(1+mkt)) as return_ann, sqrt(12)*std(log(1+mkt)) as std_ann, (calculated std_ann**2) as var_ann, sqrt(12)*mean(log(1+mkt-rf))/std(log(1+mkt-rf)) as sharp_ratio,((calculated return_ann)- 0.5*4*(calculated var_ann)) as utility from saslib.Factors_monthly as a, saslib.Rv_vxo_pre as b where a.ym=b.ym;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.MARKET created, with 1 rows and 6 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.03 seconds
+      cpu time            0.03 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table combine as select a.*,b.forecast, 4/100/b.forecast as wet,log(((calculated wet)*mkt+(1-calculated wet)*rf)+1) as rp,log(((calculated wet)*mkt-(calculated wet)*rf)+1) as rp_rf from saslib.Factors_monthly as a, saslib.Rv_vxo_pre as b where a.ym=b.ym;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.COMBINE created, with 24 rows and 8 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table loop as select 4 as flag,12*mean(rp) as return_ann, sqrt(12)*std(rp) as std_ann, (calculated std_ann**2) as var_ann, sqrt(12)*mean(rp_rf)/std(rp_rf) as sharp_ratio,((calculated return_ann)-0.5*4*(calculated var_ann)) as utility from combine;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.LOOP created, with 1 rows and 6 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc append base=market data=loop;
+MPRINT(LOOP_STATISTIC):   run;
+NOTE: Appending WORK.LOOP to WORK.MARKET.
+NOTE: There were 1 observations read from the data set WORK.LOOP.
+NOTE: 1 observations added.
+NOTE: The data set WORK.MARKET has 2 observations and 6 variables.
+NOTE: PROCEDURE APPEND used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table combine as select a.*,b.forecast, 5/100/b.forecast as wet,log(((calculated wet)*mkt+(1-calculated wet)*rf)+1) as rp,log(((calculated wet)*mkt-(calculated wet)*rf)+1) as rp_rf from saslib.Factors_monthly as a, saslib.Rv_vxo_pre as b where a.ym=b.ym;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.COMBINE created, with 24 rows and 8 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table loop as select 5 as flag,12*mean(rp) as return_ann, sqrt(12)*std(rp) as std_ann, (calculated std_ann**2) as var_ann, sqrt(12)*mean(rp_rf)/std(rp_rf) as sharp_ratio,((calculated return_ann)-0.5*4*(calculated var_ann)) as utility from combine;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.LOOP created, with 1 rows and 6 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc append base=market data=loop;
+MPRINT(LOOP_STATISTIC):   run;
+NOTE: Appending WORK.LOOP to WORK.MARKET.
+NOTE: There were 1 observations read from the data set WORK.LOOP.
+NOTE: 1 observations added.
+NOTE: The data set WORK.MARKET has 3 observations and 6 variables.
+NOTE: PROCEDURE APPEND used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table combine as select a.*,b.forecast, 6/100/b.forecast as wet,log(((calculated wet)*mkt+(1-calculated wet)*rf)+1) as rp,log(((calculated wet)*mkt-(calculated wet)*rf)+1) as rp_rf from saslib.Factors_monthly as a, saslib.Rv_vxo_pre as b where a.ym=b.ym;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.COMBINE created, with 24 rows and 8 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table loop as select 6 as flag,12*mean(rp) as return_ann, sqrt(12)*std(rp) as std_ann, (calculated std_ann**2) as var_ann, sqrt(12)*mean(rp_rf)/std(rp_rf) as sharp_ratio,((calculated return_ann)-0.5*4*(calculated var_ann)) as utility from combine;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.LOOP created, with 1 rows and 6 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc append base=market data=loop;
+MPRINT(LOOP_STATISTIC):   run;
+NOTE: Appending WORK.LOOP to WORK.MARKET.
+NOTE: There were 1 observations read from the data set WORK.LOOP.
+NOTE: 1 observations added.
+NOTE: The data set WORK.MARKET has 4 observations and 6 variables.
+NOTE: PROCEDURE APPEND used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table combine as select a.*,b.forecast, 7/100/b.forecast as wet,log(((calculated wet)*mkt+(1-calculated wet)*rf)+1) as rp,log(((calculated wet)*mkt-(calculated wet)*rf)+1) as rp_rf from saslib.Factors_monthly as a, saslib.Rv_vxo_pre as b where a.ym=b.ym;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.COMBINE created, with 24 rows and 8 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table loop as select 7 as flag,12*mean(rp) as return_ann, sqrt(12)*std(rp) as std_ann, (calculated std_ann**2) as var_ann, sqrt(12)*mean(rp_rf)/std(rp_rf) as sharp_ratio,((calculated return_ann)-0.5*4*(calculated var_ann)) as utility from combine;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.LOOP created, with 1 rows and 6 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc append base=market data=loop;
+MPRINT(LOOP_STATISTIC):   run;
+NOTE: Appending WORK.LOOP to WORK.MARKET.
+NOTE: There were 1 observations read from the data set WORK.LOOP.
+NOTE: 1 observations added.
+NOTE: The data set WORK.MARKET has 5 observations and 6 variables.
+NOTE: PROCEDURE APPEND used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table combine as select a.*,b.forecast, 8/100/b.forecast as wet,log(((calculated wet)*mkt+(1-calculated wet)*rf)+1) as rp,log(((calculated wet)*mkt-(calculated wet)*rf)+1) as rp_rf from saslib.Factors_monthly as a, saslib.Rv_vxo_pre as b where a.ym=b.ym;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.COMBINE created, with 24 rows and 8 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table loop as select 8 as flag,12*mean(rp) as return_ann, sqrt(12)*std(rp) as std_ann, (calculated std_ann**2) as var_ann, sqrt(12)*mean(rp_rf)/std(rp_rf) as sharp_ratio,((calculated return_ann)-0.5*4*(calculated var_ann)) as utility from combine;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.LOOP created, with 1 rows and 6 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc append base=market data=loop;
+MPRINT(LOOP_STATISTIC):   run;
+NOTE: Appending WORK.LOOP to WORK.MARKET.
+NOTE: There were 1 observations read from the data set WORK.LOOP.
+NOTE: 1 observations added.
+NOTE: The data set WORK.MARKET has 6 observations and 6 variables.
+NOTE: PROCEDURE APPEND used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table combine as select a.*,b.forecast, 9/100/b.forecast as wet,log(((calculated wet)*mkt+(1-calculated wet)*rf)+1) as rp,log(((calculated wet)*mkt-(calculated wet)*rf)+1) as rp_rf from saslib.Factors_monthly as a, saslib.Rv_vxo_pre as b where a.ym=b.ym;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.COMBINE created, with 24 rows and 8 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table loop as select 9 as flag,12*mean(rp) as return_ann, sqrt(12)*std(rp) as std_ann, (calculated std_ann**2) as var_ann, sqrt(12)*mean(rp_rf)/std(rp_rf) as sharp_ratio,((calculated return_ann)-0.5*4*(calculated var_ann)) as utility from combine;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.LOOP created, with 1 rows and 6 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc append base=market data=loop;
+MPRINT(LOOP_STATISTIC):   run;
+NOTE: Appending WORK.LOOP to WORK.MARKET.
+NOTE: There were 1 observations read from the data set WORK.LOOP.
+NOTE: 1 observations added.
+NOTE: The data set WORK.MARKET has 7 observations and 6 variables.
+NOTE: PROCEDURE APPEND used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table combine as select a.*,b.forecast, 10/100/b.forecast as wet,log(((calculated wet)*mkt+(1-calculated wet)*rf)+1) as rp,log(((calculated wet)*mkt-(calculated wet)*rf)+1) as rp_rf from saslib.Factors_monthly as a, saslib.Rv_vxo_pre as b where a.ym=b.ym;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.COMBINE created, with 24 rows and 8 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table loop as select 10 as flag,12*mean(rp) as return_ann, sqrt(12)*std(rp) as std_ann, (calculated std_ann**2) as var_ann, sqrt(12)*mean(rp_rf)/std(rp_rf) as sharp_ratio,((calculated return_ann)-0.5*4*(calculated var_ann)) as utility from combine;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.LOOP created, with 1 rows and 6 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc append base=market data=loop;
+MPRINT(LOOP_STATISTIC):   run;
+NOTE: Appending WORK.LOOP to WORK.MARKET.
+NOTE: There were 1 observations read from the data set WORK.LOOP.
+NOTE: 1 observations added.
+NOTE: The data set WORK.MARKET has 8 observations and 6 variables.
+NOTE: PROCEDURE APPEND used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table combine as select a.*,b.forecast, 11/100/b.forecast as wet,log(((calculated wet)*mkt+(1-calculated wet)*rf)+1) as rp,log(((calculated wet)*mkt-(calculated wet)*rf)+1) as rp_rf from saslib.Factors_monthly as a, saslib.Rv_vxo_pre as b where a.ym=b.ym;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.COMBINE created, with 24 rows and 8 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table loop as select 11 as flag,12*mean(rp) as return_ann, sqrt(12)*std(rp) as std_ann, (calculated std_ann**2) as var_ann, sqrt(12)*mean(rp_rf)/std(rp_rf) as sharp_ratio,((calculated return_ann)-0.5*4*(calculated var_ann)) as utility from combine;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.LOOP created, with 1 rows and 6 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc append base=market data=loop;
+MPRINT(LOOP_STATISTIC):   run;
+NOTE: Appending WORK.LOOP to WORK.MARKET.
+NOTE: There were 1 observations read from the data set WORK.LOOP.
+NOTE: 1 observations added.
+NOTE: The data set WORK.MARKET has 9 observations and 6 variables.
+NOTE: PROCEDURE APPEND used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table combine as select a.*,b.forecast, 12/100/b.forecast as wet,log(((calculated wet)*mkt+(1-calculated wet)*rf)+1) as rp,log(((calculated wet)*mkt-(calculated wet)*rf)+1) as rp_rf from saslib.Factors_monthly as a, saslib.Rv_vxo_pre as b where a.ym=b.ym;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.COMBINE created, with 24 rows and 8 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table loop as select 12 as flag,12*mean(rp) as return_ann, sqrt(12)*std(rp) as std_ann, (calculated std_ann**2) as var_ann, sqrt(12)*mean(rp_rf)/std(rp_rf) as sharp_ratio,((calculated return_ann)-0.5*4*(calculated var_ann)) as utility from combine;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.LOOP created, with 1 rows and 6 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc append base=market data=loop;
+MPRINT(LOOP_STATISTIC):   run;
+NOTE: Appending WORK.LOOP to WORK.MARKET.
+NOTE: There were 1 observations read from the data set WORK.LOOP.
+NOTE: 1 observations added.
+NOTE: The data set WORK.MARKET has 10 observations and 6 variables.
+NOTE: PROCEDURE APPEND used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table combine as select a.*,b.forecast, 13/100/b.forecast as wet,log(((calculated wet)*mkt+(1-calculated wet)*rf)+1) as rp,log(((calculated wet)*mkt-(calculated wet)*rf)+1) as rp_rf from saslib.Factors_monthly as a, saslib.Rv_vxo_pre as b where a.ym=b.ym;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.COMBINE created, with 24 rows and 8 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table loop as select 13 as flag,12*mean(rp) as return_ann, sqrt(12)*std(rp) as std_ann, (calculated std_ann**2) as var_ann, sqrt(12)*mean(rp_rf)/std(rp_rf) as sharp_ratio,((calculated return_ann)-0.5*4*(calculated var_ann)) as utility from combine;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.LOOP created, with 1 rows and 6 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc append base=market data=loop;
+MPRINT(LOOP_STATISTIC):   run;
+NOTE: Appending WORK.LOOP to WORK.MARKET.
+NOTE: There were 1 observations read from the data set WORK.LOOP.
+NOTE: 1 observations added.
+NOTE: The data set WORK.MARKET has 11 observations and 6 variables.
+NOTE: PROCEDURE APPEND used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table combine as select a.*,b.forecast, 14/100/b.forecast as wet,log(((calculated wet)*mkt+(1-calculated wet)*rf)+1) as rp,log(((calculated wet)*mkt-(calculated wet)*rf)+1) as rp_rf from saslib.Factors_monthly as a, saslib.Rv_vxo_pre as b where a.ym=b.ym;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.COMBINE created, with 24 rows and 8 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table loop as select 14 as flag,12*mean(rp) as return_ann, sqrt(12)*std(rp) as std_ann, (calculated std_ann**2) as var_ann, sqrt(12)*mean(rp_rf)/std(rp_rf) as sharp_ratio,((calculated return_ann)-0.5*4*(calculated var_ann)) as utility from combine;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.LOOP created, with 1 rows and 6 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc append base=market data=loop;
+MPRINT(LOOP_STATISTIC):   run;
+NOTE: Appending WORK.LOOP to WORK.MARKET.
+NOTE: There were 1 observations read from the data set WORK.LOOP.
+NOTE: 1 observations added.
+NOTE: The data set WORK.MARKET has 12 observations and 6 variables.
+NOTE: PROCEDURE APPEND used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table combine as select a.*,b.forecast, 15/100/b.forecast as wet,log(((calculated wet)*mkt+(1-calculated wet)*rf)+1) as rp,log(((calculated wet)*mkt-(calculated wet)*rf)+1) as rp_rf from saslib.Factors_monthly as a, saslib.Rv_vxo_pre as b where a.ym=b.ym;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.COMBINE created, with 24 rows and 8 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table loop as select 15 as flag,12*mean(rp) as return_ann, sqrt(12)*std(rp) as std_ann, (calculated std_ann**2) as var_ann, sqrt(12)*mean(rp_rf)/std(rp_rf) as sharp_ratio,((calculated return_ann)-0.5*4*(calculated var_ann)) as utility from combine;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.LOOP created, with 1 rows and 6 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc append base=market data=loop;
+MPRINT(LOOP_STATISTIC):   run;
+NOTE: Appending WORK.LOOP to WORK.MARKET.
+NOTE: There were 1 observations read from the data set WORK.LOOP.
+NOTE: 1 observations added.
+NOTE: The data set WORK.MARKET has 13 observations and 6 variables.
+NOTE: PROCEDURE APPEND used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table combine as select a.*,b.forecast, 16/100/b.forecast as wet,log(((calculated wet)*mkt+(1-calculated wet)*rf)+1) as rp,log(((calculated wet)*mkt-(calculated wet)*rf)+1) as rp_rf from saslib.Factors_monthly as a, saslib.Rv_vxo_pre as b where a.ym=b.ym;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.COMBINE created, with 24 rows and 8 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.02 seconds
+      cpu time            0.02 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc sql;
+MPRINT(LOOP_STATISTIC):   create table loop as select 16 as flag,12*mean(rp) as return_ann, sqrt(12)*std(rp) as std_ann, (calculated std_ann**2) as var_ann, sqrt(12)*mean(rp_rf)/std(rp_rf) as sharp_ratio,((calculated return_ann)-0.5*4*(calculated var_ann)) as utility from combine;
+MPRINT(LOOP_STATISTIC):   quit;
+NOTE: Table WORK.LOOP created, with 1 rows and 6 columns.
+NOTE: PROCEDURE SQL used (Total process time):
+      real time           0.01 seconds
+      cpu time            0.01 seconds
+      
+
+MPRINT(LOOP_STATISTIC):   proc append base=market data=loop;
+MPRINT(LOOP_STATISTIC):   run;
+NOTE: Appending WORK.LOOP to WORK.MARKET.
+NOTE: There were 1 observations read from the data set WORK.LOOP.
+NOTE: 1 observations added.
+NOTE: The data set WORK.MARKET has 14 observations and 6 variables.
+NOTE: PROCEDURE APPEND used (Total process time):
+      real time           0.00 seconds
+      cpu time            0.00 seconds
+      
+
+56         proc univariate data=combine;
+57         var wet;
+58         histogram; run;
+NOTE: PROCEDURE UNIVARIATE used (Total process time):
+      real time           0.11 seconds
+      cpu time            0.10 seconds
+      
+
+59         proc sgplot data=market;
+60         where flag>0;
+61         series x=flag y=std_ann;
+62         series x=flag y=sharp_ratio;
+63         series x=flag y=utility; run;
+NOTE: Listing image output written to ./ods_output/sgplot.svg.
+NOTE: PROCEDURE SGPLOT used (Total process time):
+      real time           0.09 seconds
+      cpu time            0.09 seconds
+      
+
