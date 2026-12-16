@@ -1,0 +1,7 @@
+{
+  "bundle": "t001_volatility_predictability",
+  "source_file": "Volatility_Predictability.sas",
+  "source_blob_sha": "f0afceb644fa49f6a2610b8fb37ab769d5fa217f",
+  "source_commit": "144c57ca8c55bf6c73ad4d4c50cf6f2803383610",
+  "notes": "Lines 1-24: daily factors to monthly realized volatility, join with VXO, PROC UNIVARIATE histograms. Mock daily/VXO/monthly tables (24 months); only the libname path changed."
+}
